@@ -1,7 +1,7 @@
 import tkinter as tk
 from tkinter import filedialog, messagebox
 from PIL import Image, ImageTk
-import numpy as np
+import random
 
 
 class VisualCryptographyApp:
@@ -95,16 +95,23 @@ class VisualCryptographyApp:
                 font=("Arial", 13, "bold")
             ).pack(pady=4)
 
-            label = tk.Label(
+            img_box = tk.Frame(
                 frame,
+                width=380,
+                height=200,
+                bg="#eeeeee"
+            )
+            img_box.pack_propagate(False)
+            img_box.pack()
+
+            label = tk.Label(
+                img_box,
                 text="No Image",
-                width=400,
-                height=220,
                 bg="#eeeeee",
                 font=("Arial", 12)
             )
 
-            label.pack()
+            label.pack(expand=True, fill="both")
 
             self.labels[name] = label
 
@@ -128,10 +135,7 @@ class VisualCryptographyApp:
 
         if not file_path:
             return
-        print("Selected file:", file_path)
 
-        image = Image.open(file_path)
-        print("Image opened:", image.size)
         try:
 
             image = Image.open(file_path).convert("L")
@@ -174,9 +178,7 @@ class VisualCryptographyApp:
 
         self.labels[name].config(
             image=photo,
-            text="",
-            width=380,
-            height=200
+            text=""
         )
 
         self.labels[name].image = photo
@@ -202,62 +204,49 @@ class VisualCryptographyApp:
             )
             return
 
-        image_array = np.array(self.original_image)
+        width, height = self.original_image.size
+        pixels = self.original_image.load()
 
-        height, width = image_array.shape
-
-        # Convert to binary image
-        binary_image = image_array < 128
+        # Create empty grayscale images with 2x2 expansion
+        share1 = Image.new("L", (width * 2, height * 2))
+        share2 = Image.new("L", (width * 2, height * 2))
+        s1 = share1.load()
+        s2 = share2.load()
 
         # Six possible patterns
-        patterns = np.array([
-            [0, 0, 255, 255],
-            [0, 255, 0, 255],
-            [0, 255, 255, 0],
-            [255, 0, 0, 255],
-            [255, 0, 255, 0],
-            [255, 255, 0, 0]
-        ], dtype=np.uint8)
+        patterns = [
+            (0, 0, 255, 255),
+            (0, 255, 0, 255),
+            (0, 255, 255, 0),
+            (255, 0, 0, 255),
+            (255, 0, 255, 0),
+            (255, 255, 0, 0),
+        ]
 
-        # Random pattern selection
-        random_indices = np.random.randint(
-            0,
-            6,
-            size=(height, width)
-        )
+        for y in range(height):
+            for x in range(width):
+                p1 = random.choice(patterns)
 
-        base_patterns = patterns[random_indices]
+                if pixels[x, y] < 128:
+                    # Black pixel -> complement pattern
+                    p2 = [255 - v for v in p1]
+                else:
+                    # White pixel -> same pattern
+                    p2 = p1
 
-        # Create shares
-        share1 = base_patterns.copy()
-        share2 = base_patterns.copy()
+                # Expand pixel into 2x2 subpixels
+                s1[2 * x, 2 * y] = p1[0]
+                s1[2 * x + 1, 2 * y] = p1[1]
+                s1[2 * x, 2 * y + 1] = p1[2]
+                s1[2 * x + 1, 2 * y + 1] = p1[3]
 
-        # Reverse Share 2 for black pixels
-        share2[binary_image] = (
-            255 - base_patterns[binary_image]
-        )
+                s2[2 * x, 2 * y] = p2[0]
+                s2[2 * x + 1, 2 * y] = p2[1]
+                s2[2 * x, 2 * y + 1] = p2[2]
+                s2[2 * x + 1, 2 * y + 1] = p2[3]
 
-        # Expand each pixel into 2x2 subpixels
-        share1 = share1.reshape(
-            height, width, 2, 2
-        ).transpose(0, 2, 1, 3)
-
-        share2 = share2.reshape(
-            height, width, 2, 2
-        ).transpose(0, 2, 1, 3)
-
-        share1 = share1.reshape(
-            height * 2,
-            width * 2
-        )
-
-        share2 = share2.reshape(
-            height * 2,
-            width * 2
-        )
-
-        self.share1 = Image.fromarray(share1)
-        self.share2 = Image.fromarray(share2)
+        self.share1 = share1
+        self.share2 = share2
 
         self.display_image(
             self.share1,
@@ -286,16 +275,17 @@ class VisualCryptographyApp:
             )
             return
 
-        array1 = np.array(self.share1)
-        array2 = np.array(self.share2)
+        width, height = self.share1.size
+        s1 = self.share1.load()
+        s2 = self.share2.load()
+
+        result = Image.new("L", (width, height))
+        res = result.load()
 
         # Overlay shares
-        reconstructed = np.minimum(
-            array1,
-            array2
-        )
-
-        result = Image.fromarray(reconstructed)
+        for y in range(height):
+            for x in range(width):
+                res[x, y] = min(s1[x, y], s2[x, y])
 
         self.display_image(
             result,
